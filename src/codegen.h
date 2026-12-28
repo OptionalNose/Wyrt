@@ -7,7 +7,7 @@
 #include "backend.h"
 
 typedef struct {
-	size_t id;
+	Id id;
 	size_t linkage_name;
 	Type ret;
 	size_t arg_count;
@@ -16,7 +16,7 @@ typedef struct {
 } FnSig;
 
 typedef struct {
-	size_t id;
+	Id id;
 	Type type;
 	bool mut;
 	bool declared;
@@ -50,6 +50,7 @@ typedef struct {
 
 void codegen_init(
 	CodeGen *cg,
+	GenOptions options,
 	const AstNode *nodes,
 	size_t node_count,
 	char *const *identifiers,
@@ -61,7 +62,7 @@ void codegen_init(
 
 void codegen_clean(const CodeGen *cg);
 
-void codegen_gen(CodeGen *cg, GenOptions options, const char *path, Error *err);
+void codegen_gen(CodeGen *cg, const char *path, Error *err);
 
 void scope_init(Scope *scope, const Scope *parent, Error *err);
 void scope_clean(const Scope *scope);

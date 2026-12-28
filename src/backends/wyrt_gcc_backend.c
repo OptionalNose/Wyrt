@@ -1,10 +1,14 @@
 #include "../backend.h"
 
 #include <stdio.h>
+#include <string.h>
 #include <assert.h>
 #include <libgccjit.h>
 
-WyrtContext get_ctx(Error *err)
+// OK unless multi-threading
+static GenOptions compile_options;
+
+WyrtContext get_ctx(GenOptions options, Error *err)
 {
 	gcc_jit_context *ctx = gcc_jit_context_acquire();
 	if(!ctx) {
@@ -13,17 +17,18 @@ WyrtContext get_ctx(Error *err)
 		goto RET;
 	}
 
+	compile_options = options;
 RET:
 	return ctx;	
 }
 
-void compile(WyrtContext vpctx, GenOptions options, const char *path, Error *err)
+void compile(WyrtContext vpctx, const char *path, Error *err)
 {
 	gcc_jit_context *ctx = vpctx;
 
-	int type = options & 3;
-	int dbg = options & 4;
-	int opt = options & 8;
+	int type = compile_options & 3;
+	int dbg = compile_options & 4;
+	int opt = compile_options & 8;
 
 	if(dbg) {
 		gcc_jit_context_set_bool_option(ctx, GCC_JIT_BOOL_OPTION_DEBUGINFO, 1);
@@ -41,7 +46,7 @@ void compile(WyrtContext vpctx, GenOptions options, const char *path, Error *err
 	}
 
 	gcc_jit_context_compile_to_file(ctx, format, path);
-	gcc_jit_context_dump_to_file(ctx, "ir", false);
+	gcc_jit_context_dump_to_file(ctx, "ir", true);
 
 	return;
 }
@@ -363,6 +368,7 @@ WyrtFunction new_function(
 	Error *err
 )
 {
+	char *new_name = NULL;
 	gcc_jit_context *ctx = vpctx;
 	gcc_jit_param **params = (gcc_jit_param**)vpparams;
 
@@ -1341,6 +1347,135 @@ RET:
 	return;
 }
 
+void block_add_assert(
+	WyrtContext vpctx,
+	const DebugInfo *debug,
+	WyrtBlock *vpblk,
+	WyrtRvalue vpval,
+	const char *msg,
+	Error *err
+)
+{
+	gcc_jit_context *ctx = vpctx;
+	gcc_jit_block *blk = *vpblk;
+	gcc_jit_rvalue *val = vpval;
+	gcc_jit_function *assert_fn = NULL;
+
+	gcc_jit_location *loc = gcc_loc(ctx, debug, err);
+	if(*err) goto RET;
+
+
+	gcc_jit_function *parent = gcc_jit_block_get_function(blk);
+	if(!parent) {
+		fprintf(stderr, "[BACKEND] Could not get block's parent function in assert.\n");
+		*err = ERROR_IO;
+		goto RET;
+	}
+
+	gcc_jit_block *new_happy = gcc_jit_function_new_block(parent, NULL);
+	if(!new_happy) {
+		fprintf(stderr, "[BACKEND] Could not create new happy-path basic block in assert.\n");
+		*err = ERROR_IO;
+		goto RET;
+	}
+
+	gcc_jit_block *sad = gcc_jit_function_new_block(parent, NULL);
+	if(!sad) {
+		fprintf(stderr, "[BACKEND] Could not create sad-path basic block in assert.\n");
+		*err = ERROR_IO;
+		goto RET;
+	}
+
+	if((compile_options & GEN_OPT3) == 0) {
+		gcc_jit_function *print_fn = gcc_jit_context_get_builtin_function(ctx, "__builtin_fputs");
+		if(!print_fn) {
+			fprintf(stderr, "[BACKEND] Could not get __builtin_fputs.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		assert_fn = gcc_jit_context_get_builtin_function(ctx, "__builtin_trap");
+		if(!assert_fn) {
+			fprintf(stderr, "[BACKEND] Could not get __builtin_trap.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_rvalue *msg_be = gcc_jit_context_new_string_literal(ctx, msg);
+		if(!msg_be) {
+			fprintf(stderr, "[BACKEND] Could not create string literal for assert message.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_type *file_type = gcc_jit_context_get_type(ctx, GCC_JIT_TYPE_FILE_PTR);
+		if(!file_type) {
+			fprintf(stderr, "[BACKEND] Could not create FILE* type for stderr for assert message.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_lvalue *stderr_lval = gcc_jit_context_new_global(ctx, loc, GCC_JIT_GLOBAL_IMPORTED, file_type, "stderr");
+		if(!stderr_lval) {
+			fprintf(stderr, "[BACKEND] Could not create global 'stderr' for assert message.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_rvalue *stderr_be = gcc_jit_lvalue_as_rvalue(stderr_lval);
+		if(!stderr_be) {
+			fprintf(stderr, "[BACKEND] Could not get value of 'stderr' for assert message.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_rvalue *print_args[] = {
+			msg_be,
+			stderr_be
+		};
+		gcc_jit_rvalue *print_call = gcc_jit_context_new_call(ctx, loc, print_fn, 2, print_args);
+		if(!print_call) {
+			fprintf(stderr, "[BACKEND] Could not create print call for assert.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_rvalue *assert_call = gcc_jit_context_new_call(ctx, loc, assert_fn, 0, NULL);
+		if(!assert_call) {
+			fprintf(stderr, "[BACKEND] Could not create call to assert function.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_block_add_eval(sad, loc, print_call);
+		gcc_jit_block_add_eval(sad, loc, assert_call);
+	} else {
+		assert_fn = gcc_jit_context_get_builtin_function(ctx, "__builtin_unreachable");	
+		if(!assert_fn) {
+			fprintf(stderr, "[BACKEND] Could not get __builtin_unreachable.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_rvalue *assert_call = gcc_jit_context_new_call(ctx, loc, assert_fn, 0, NULL);
+		if(!assert_call) {
+			fprintf(stderr, "[BACKEND] Could not create call to assert function.\n");
+			*err = ERROR_IO;
+			goto RET;
+		}
+
+		gcc_jit_block_add_eval(sad, loc, assert_call);
+	}
+
+	gcc_jit_block_end_with_jump(sad, loc, new_happy); // make libgccjit happy
+
+	gcc_jit_block_end_with_conditional(blk, loc, val, new_happy, sad);
+
+	*vpblk = new_happy;
+RET:
+	return;
+}
+
 void block_end_with_cond(
 	WyrtContext vpctx,
 	const DebugInfo *debug,
@@ -1422,6 +1557,7 @@ const WyrtBackend wyrtBackend = {
 	block_add_eval,
 	block_add_assign,
 	block_add_compound_assign,
+	block_add_assert,
 
 	block_end_with_return,
 	block_end_with_cond,

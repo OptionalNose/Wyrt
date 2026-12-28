@@ -92,3 +92,26 @@
 	.out = "Hello, World!\n",
 	.exitcode = 9,
 },
+
+{
+	.file = "contract.w",
+	.exitcode = 2,
+},
+
+{
+	.file = "contract_fail_pre1.w",
+	.err = "[CONTRACT] Pre-condition failed at test/contract_fail_pre1.w:7:2\n",
+	.exitcode = 132, // SIGILL on Linux -- TODO: might need to change on Windows?
+},
+
+{
+	.file = "contract_fail_pre2.w",
+	.err = "[CONTRACT] Pre-condition failed at test/contract_fail_pre2.w:8:2\n",
+	.exitcode = 132, // SIGILL on Linux -- might need to change on Windows?
+},
+
+{
+	.file = "contract_fail_post.w",
+	.err = "[CONTRACT] Post-condition failed at test/contract_fail_post.w:8:2\n",
+	.exitcode = 132, // SIGILL on Linux -- might need to change on Windows?
+},

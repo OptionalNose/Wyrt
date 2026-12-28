@@ -67,13 +67,16 @@ typedef enum {
 	AST_ZSTRING_LIT,
 	AST_CSTRING_LIT,
 
-	AST_EXTERN,
 	AST_DISCARD,
 
 	AST_TYPEDEF,
 	AST_ARROW,
 	
-	AST_IF
+	AST_IF,
+
+	AST_EXTERN,
+	AST_CONTRACT_PRE,
+	AST_CONTRACT_POST
 } AstNodeType;
 
 typedef struct {
@@ -97,6 +100,7 @@ typedef union {
 		AstNodeCommon com;
 		Offset args;
 		Offset ret_type;
+		Offset contracts;
 		uint8_t arg_count; // Fast Checking of signature
 	} fn_type;
 
@@ -245,6 +249,11 @@ typedef union {
 		Offset block;
 		Offset else_block;
 	} if_statement;
+
+	struct {
+		AstNodeCommon com;
+		Offset expr;
+	} contract_cond;
 } AstNode;
 
 typedef struct {
@@ -274,12 +283,13 @@ AstNode nodelist_pop(NodeList *list);
 	X(VAR_DECL_INIT) \
 	X(ASSIGNMENT) \
 	X(STRUCT_TYPE) \
-	X(EXTERN) \
 	X(SEMICOLON) \
 	X(IF) \
 	X(CONDITION) \
 	X(ELSE) \
-	X(RPAREN)
+	X(RPAREN) \
+	X(EXTERN) \
+	X(CONTRACT)
 
 typedef enum {
 #define X(n) PARSE_STATE_ ##n,

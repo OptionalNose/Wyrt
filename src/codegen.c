@@ -2,6 +2,7 @@
 
 #include <string.h>
 #include <assert.h>
+#include <inttypes.h>
 
 #include "ui.h"
 
@@ -27,6 +28,7 @@ typedef struct {
 
 void codegen_init(
 	CodeGen *cg,
+	GenOptions options,
 	const AstNode *nodes,
 	size_t node_count,
 	char *const *identifiers,
@@ -66,7 +68,7 @@ void codegen_init(
 	}
 #endif
 
-	WyrtContext ctx = be->get_ctx(err);
+	WyrtContext ctx = be->get_ctx(options, err);
 	if(*err) goto RET;
 
 	*cg = (CodeGen) {
@@ -461,6 +463,7 @@ static Expr gen_expr(CodeGen *cg, Type expected, size_t index, Scope *scope, Err
 			|| expr.type == AST_COMP_LE
 			|| expr.type == AST_COMP_NE
 			|| expr.type == AST_COMP_GT
+			|| expr.type == AST_COMP_LT
 			|| (
 				expected.type == TYPE_PAUL_CONST
 				|| expected.type == TYPE_PAUL_ABYSS
@@ -1826,11 +1829,13 @@ RET_FAIL:
 
 static void gen_block(
 	CodeGen *cg,
-	size_t block,
+	size_t index,
 	WyrtBlock *be_block,
 	WyrtFunction fn,
 	Type ret_type,
 	bool *returned,
+	WyrtLvalue ret_val,
+	WyrtBlock final_block,
 	const Scope *parent,
 	Error *err
 );
@@ -1842,6 +1847,8 @@ static void gen_if(
 	WyrtFunction fn,
 	Type ret_type,
 	bool *returned,
+	WyrtLvalue ret_val,
+	WyrtBlock final_block,
 	Scope *parent,
 	Error *err
 )
@@ -1979,6 +1986,8 @@ static void gen_if(
 			fn,
 			ret_type,
 			&true_returns,
+			ret_val,
+			final_block,
 			&new,
 			err
 		);
@@ -1992,6 +2001,8 @@ static void gen_if(
 			fn,
 			ret_type,
 			&false_returns,
+			ret_val,
+			final_block,
 			&new,
 			err
 		);
@@ -2040,6 +2051,8 @@ static void gen_if(
 			ret_type,
 			returned,
 			&new,
+			ret_val,
+			final_block,
 			err
 		);
 		if(*err) goto RET;
@@ -2068,6 +2081,8 @@ static void gen_block(
 	WyrtFunction fn,
 	Type ret_type,
 	bool *returned,
+	WyrtLvalue ret_val,
+	WyrtBlock final_block,
 	const Scope *parent,
 	Error *err
 )
@@ -2145,7 +2160,7 @@ static void gen_block(
 
 		switch(statement.type) {
 		case AST_IF: {
-			gen_if(cg, statement_index, be_block, fn, ret_type, returned, &scope, err);
+			gen_if(cg, statement_index, be_block, fn, ret_type, returned, ret_val, final_block, &scope, err);
 			if(*err) goto RET;
 		} break;
 
@@ -2337,11 +2352,11 @@ static void gen_block(
 					goto RET;
 				}
 
-				cg->be.block_end_with_return(
+				cg->be.block_end_with_jump(
 					cg->ctx,
 					&statement.com.debug,
 					*be_block,
-					NULL,
+					final_block,
 					err
 				);
 				if(*err) goto RET;
@@ -2355,11 +2370,21 @@ static void gen_block(
 				);
 				if(*err) goto RET;
 
-				cg->be.block_end_with_return(
+				cg->be.block_add_assign(
 					cg->ctx,
 					&statement.com.debug,
 					*be_block,
+					ret_val,
 					val.expr,
+					err
+				);
+				if(*err) goto RET;
+
+				cg->be.block_end_with_jump(
+					cg->ctx,
+					&statement.com.debug,
+					*be_block,
+					final_block,
 					err
 				);
 				if(*err) goto RET;
@@ -2399,10 +2424,10 @@ static void gen_fn(
 	size_t block_index = index + def.fn_def.block;
 	if(cg->nodes[block_index].type == AST_EXTERN) return;
 	
-	DynArr be_vars;
-	DynArr vars;
-	dynarr_init(&be_vars, sizeof(WyrtLvalue));
-	dynarr_init(&vars, sizeof(Var));
+	DynArr be_fn_params;
+	dynarr_init(&be_fn_params, sizeof(WyrtParam));
+
+	char *inner_name = NULL;
 
 	Scope scope;
 	scope_init(&scope, global, err);
@@ -2437,12 +2462,18 @@ static void gen_fn(
 			);
 			if(*err) goto RET;
 
+			dynarr_push(&be_fn_params, &ptr, err);
+			if(*err) goto RET;
+
 			WyrtParam len = cg->be.function_get_param(
 				cg->ctx,
 				fn,
 				i + additional + 1,
 				err
 			);
+			if(*err) goto RET;
+
+			dynarr_push(&be_fn_params, &len, err);
 			if(*err) goto RET;
 
 			WyrtRvalue vals[2];
@@ -2494,9 +2525,11 @@ static void gen_fn(
 			);
 			if(*err) goto RET;
 			scope.be_params[i] = cg->be.rvalue_from_param(param);
+
+			dynarr_push(&be_fn_params, &param, err);
+			if(*err) goto RET;
 		}
 	}
-
 
 	WyrtBlock be_block = cg->be.new_block(
 		cg->ctx,
@@ -2505,9 +2538,95 @@ static void gen_fn(
 	);
 	if(*err) goto RET;
 
-	bool returned = false;
+	char *msg = NULL;
+	size_t contract_index = (index + def.fn_def.fn_type) + cg->nodes[index + def.fn_def.fn_type].fn_type.contracts;
+	while(contract_index) {
+		if(cg->nodes[contract_index].type == AST_CONTRACT_PRE) {
+			Expr expr = gen_expr(
+				cg,
+				(Type) {TYPE_PRIMITIVE_BOOL},
+				contract_index + cg->nodes[contract_index].contract_cond.expr,
+				&scope,
+				err
+			);
+			if(*err) {
+				free(msg);
+				goto RET;
+			}
 
-	gen_block(cg, block_index, &be_block, fn, sig.ret, &returned, &scope, err);
+			int msg_len = snprintf(
+				NULL,
+				0,
+				"[CONTRACT] Pre-condition failed at %s:%"PRIu32":%"PRIu32"\n",
+				cg->nodes[contract_index].com.debug.file,
+				cg->nodes[contract_index].com.debug.line,
+				cg->nodes[contract_index].com.debug.col
+			);
+			msg = malloc(msg_len + 1);
+			CHECK_MALLOC(msg);
+			
+			snprintf(
+				msg,
+				msg_len + 1,
+				"[CONTRACT] Pre-condition failed at %s:%"PRIu32":%"PRIu32"\n",
+				cg->nodes[contract_index].com.debug.file,
+				cg->nodes[contract_index].com.debug.line,
+				cg->nodes[contract_index].com.debug.col
+			);
+
+			cg->be.block_add_assert(
+				cg->ctx,
+				&cg->nodes[contract_index].com.debug,
+				&be_block,
+				expr.expr,
+				msg,
+				err
+			);
+			if(*err) {
+				free(msg);
+				goto RET;
+			}
+		}
+		
+		size_t next = cg->nodes[contract_index].com.next;
+		contract_index = next ? contract_index + next : 0;
+	}
+
+	const AstNode *fn_type = &cg->nodes[index + def.fn_def.fn_type];
+
+	Type ret_type = type_from_ast(
+		&scope.tc,
+		cg->nodes,
+		(fn_type + fn_type->fn_type.ret_type) - cg->nodes,
+		err
+	);
+	if(*err) goto RET;
+
+
+	WyrtLvalue ret_var = NULL;
+	WyrtRvalue ret_val = NULL;
+	if(ret_type.type != TYPE_PRIMITIVE_VOID) {
+		ret_var = cg->be.block_new_variable(
+			cg->ctx,
+			&def.com.debug,
+			be_block,
+			ret_type,
+			&scope.tc,
+			".ret",
+			err
+		);
+		if(*err) goto RET;
+		ret_val = cg->be.rvalue_from_lvalue(ret_var);
+	}
+	WyrtBlock final_block = cg->be.new_block(
+		cg->ctx,
+		fn,
+		err
+	);
+	if(*err) goto RET;
+
+	bool returned = false;
+	gen_block(cg, block_index, &be_block, fn, sig.ret, &returned, ret_val, final_block, &scope, err);
 	if(*err) goto RET;
 
 	if(!returned) {
@@ -2521,22 +2640,104 @@ static void gen_fn(
 			goto RET;
 		}
 
-		cg->be.block_end_with_return(
+		cg->be.block_end_with_jump(
 			cg->ctx,
 			NULL,
 			be_block,
-			NULL,
+			final_block,
 			err
 		);
 		if(*err) goto RET;
 	}
 
+	if(ret_type.type != TYPE_PRIMITIVE_VOID) {
+		scope.var_count += 1;
+
+		Var *new_vars = realloc(scope.vars, scope.var_count * sizeof(Var));
+		CHECK_MALLOC(new_vars); // prevent leak on OOM
+		scope.vars = new_vars;
+		scope.vars[scope.var_count - 1] = (Var) {
+			.id = ID_BUILTIN_HASH_RETURN,
+			.type = ret_type,
+			.mut = false,
+			.declared = true,
+		};
+
+		WyrtLvalue *new_bevars = realloc(scope.be_vars, scope.var_count * sizeof(WyrtLvalue));
+		CHECK_MALLOC(new_bevars);
+		scope.be_vars = new_bevars;
+		scope.be_vars[scope.var_count - 1] = ret_var;
+	}
+
+	contract_index = (index + def.fn_def.fn_type) + cg->nodes[index + def.fn_def.fn_type].fn_type.contracts;
+	while(contract_index) {
+		if(cg->nodes[contract_index].type == AST_CONTRACT_POST) {
+			Expr expr = gen_expr(
+				cg,
+				(Type) {TYPE_PRIMITIVE_BOOL},
+				contract_index + cg->nodes[contract_index].contract_cond.expr,
+				&scope,
+				err
+			);
+			if(*err) {
+				free(msg);
+				goto RET;
+			}
+
+			int msg_len = snprintf(
+				NULL,
+				0,
+				"[CONTRACT] Post-condition failed at %s:%"PRIu32":%"PRIu32"\n",
+				cg->nodes[contract_index].com.debug.file,
+				cg->nodes[contract_index].com.debug.line,
+				cg->nodes[contract_index].com.debug.col
+			);
+			msg = malloc(msg_len + 1);
+			CHECK_MALLOC(msg);
+			
+			snprintf(
+				msg,
+				msg_len + 1,
+				"[CONTRACT] Post-condition failed at %s:%"PRIu32":%"PRIu32"\n",
+				cg->nodes[contract_index].com.debug.file,
+				cg->nodes[contract_index].com.debug.line,
+				cg->nodes[contract_index].com.debug.col
+			);
+
+			cg->be.block_add_assert(
+				cg->ctx,
+				&cg->nodes[contract_index].com.debug,
+				&final_block,
+				expr.expr,
+				msg,
+				err
+			);
+			if(*err) {
+				free(msg);
+				goto RET;
+			}
+		}
+		
+		size_t next = cg->nodes[contract_index].com.next;
+		contract_index = next ? contract_index + next : 0;
+	}
+	cg->be.block_end_with_return(
+		cg->ctx,
+		&def.com.debug,
+		final_block,
+		ret_val,
+		err
+	);
+	if(*err) goto RET;
+
 RET:
+	dynarr_clean(&be_fn_params);
 	scope_clean(&scope);
+	free(inner_name);
 	return;
 }
 
-void codegen_gen(CodeGen *cg, GenOptions options, const char *path, Error *err)
+void codegen_gen(CodeGen *cg, const char *path, Error *err)
 {
 	assert(cg->nodes[0].type == AST_MODULE);
 	DynArr sigs;
@@ -2656,7 +2857,7 @@ void codegen_gen(CodeGen *cg, GenOptions options, const char *path, Error *err)
 		index += cg->nodes[index].com.next;
 	} while(has_next);
 
-	cg->be.compile(cg->ctx, options, path, err);
+	cg->be.compile(cg->ctx, path, err);
 	if(*err) goto RET;
 
 RET:

@@ -227,8 +227,17 @@ int main(int argc, char **argv)
 	}
 
 	if(options.backend_path) {
+		GenOptions gen_options = 0;
+		gen_options += options.do_not_link;
+		gen_options += options.do_not_assemble;
+
+		if(options.debug) gen_options += GEN_DBG;
+
+		gen_options += GEN_OPT1 * options.opt_level;
+
 		codegen_init(
 			&codegen,
+			gen_options,
 			parser.ast.nodes,
 			parser.ast.len,
 			identifiers,
@@ -239,17 +248,8 @@ int main(int argc, char **argv)
 		);
 		if(err) goto RET;
 
-		GenOptions gen_options = 0;
-		gen_options += options.do_not_link;
-		gen_options += options.do_not_assemble;
-
-		if(options.debug) gen_options += GEN_DBG;
-
-		gen_options += GEN_OPT1 * options.opt_level;
-
 		codegen_gen(
 			&codegen,
-			gen_options,
 			options.output_file,
 			&err
 		);

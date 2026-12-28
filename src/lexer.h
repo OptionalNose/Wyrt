@@ -15,7 +15,8 @@ enum {
 	ID_BUILTIN_VOID,
 	ID_BUILTIN_BOOL,
 	ID_BUILTIN_PTR,
-	ID_BUILTIN_LEN
+	ID_BUILTIN_LEN,
+	ID_BUILTIN_HASH_RETURN
 };
 
 char *id_get(char *const *table, Id id);
@@ -72,7 +73,6 @@ typedef enum {
 
 	TOKEN_STRUCT,
 
-	TOKEN_HASH_EXTERN,
 	TOKEN_DISCARD,
 
 	TOKEN_TYPEDEF,
@@ -92,7 +92,11 @@ typedef enum {
 	TOKEN_BIT_OR,
 
 	TOKEN_IF,
-	TOKEN_ELSE
+	TOKEN_ELSE,
+
+	TOKEN_HASH_EXTERN,
+	TOKEN_HASH_PRE,
+	TOKEN_HASH_POST
 } TokenType;
 
 typedef struct {

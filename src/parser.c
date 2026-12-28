@@ -118,9 +118,10 @@ void parser_print_ast(Parser *prs, FILE *file)
 		case AST_FN_TYPE:
 			fprintf(
 				file,
-				"(%zi...) -> %zi",
+				"(%zi...) -> %zi #%zi...",
 				i + prs->ast.nodes[i].fn_type.args,
-				i + prs->ast.nodes[i].fn_type.ret_type
+				i + prs->ast.nodes[i].fn_type.ret_type,
+				i + prs->ast.nodes[i].fn_type.contracts
 			);
 			break;
 			
@@ -453,6 +454,20 @@ void parser_print_ast(Parser *prs, FILE *file)
 				i + prs->ast.nodes[i].if_statement.else_block
 			);
 			break;
+		case AST_CONTRACT_PRE:
+			fprintf(
+				file,
+				"#pre(%zi)",
+				i + prs->ast.nodes[i].contract_cond.expr
+			);
+			break;
+		case AST_CONTRACT_POST:
+			fprintf(
+				file,
+				"#post(%zi)",
+				i + prs->ast.nodes[i].contract_cond.expr
+			);
+			break;
 		}
 		fprintf(file, "\n");
 	}
@@ -574,7 +589,8 @@ RET:
 
 static void handle_FN_DEF(Parser *prs, size_t *index, Error *err)
 {
-	AstNode *fn = &prs->ast.nodes[parsestack_pop(&prs->parse_stack).ref];
+	size_t ref = parsestack_pop(&prs->parse_stack).ref;
+	AstNode *fn = &prs->ast.nodes[ref];
 	fn->fn_def.fn_type = 1;
 	fn->fn_def.block = 2;
 
@@ -587,10 +603,10 @@ static void handle_FN_DEF(Parser *prs, size_t *index, Error *err)
 	size_t ps_end = prs->parse_stack.len - 1;
 	
 	prs->parse_stack.state[ps_end  ] = (ParseState) {PARSE_STATE_FN_TYPE,	ast_end-1};
-	prs->parse_stack.state[ps_end-1] = (ParseState) {PARSE_STATE_FN_BODY,	ast_end  };
+	prs->parse_stack.state[ps_end-1] = (ParseState) {PARSE_STATE_FN_BODY,	ast_end};
 
-	prs->ast.nodes[ast_end] = (AstNode) {.fn_type = {{AST_FN_TYPE}}};
-	prs->ast.nodes[ast_end-1] = (AstNode) {.block = {{AST_BLOCK}}};
+	prs->ast.nodes[ast_end] = (AstNode) {.block = {{AST_BLOCK}}};
+	prs->ast.nodes[ast_end-1] = (AstNode) {.fn_type = {{AST_FN_TYPE}}};
 
 RET:
 	return;
@@ -738,12 +754,15 @@ RET:
 
 static void handle_FN_TYPE_RET(Parser *prs, size_t *index, Error *err)
 {
-	AstNode *fn_type = &prs->ast.nodes[parsestack_pop(&prs->parse_stack).ref];
+	size_t ref = parsestack_pop(&prs->parse_stack).ref;
+	AstNode *fn_type = &prs->ast.nodes[ref];
 	fn_type->fn_type.ret_type = prs->ast.len - (fn_type - prs->ast.nodes);
 
 	nodelist_alloc(&prs->ast, 1, err);
 	if(*err) goto RET;
 
+	parsestack_push(&prs->parse_stack, (ParseState) {PARSE_STATE_CONTRACT, ref}, err);
+	if(*err) goto RET;
 	parsestack_push(&prs->parse_stack, (ParseState) {PARSE_STATE_TYPE, prs->ast.len - 1}, err);
 	if(*err) goto RET;
 
@@ -2459,6 +2478,71 @@ static void handle_CONDITION(Parser *prs, size_t *index, Error *err)
 		prs->parse_stack.len -= 1;
 	}
 
+RET:
+	return;
+}
+
+static void handle_CONTRACT(Parser *prs, size_t *index, Error *err)
+{
+	size_t ref = parsestack_top(&prs->parse_stack)->ref;
+
+	switch(prs->tokens[*index].type) {
+	case TOKEN_HASH_PRE: 
+	case TOKEN_HASH_POST: {	
+		AstNode contract = {
+			.contract_cond = {
+				.com = {
+					.type = AST_CONTRACT_PRE + (prs->tokens[*index].type - TOKEN_HASH_PRE),
+					.debug = prs->tokens[*index].debug.debug_info,
+					.next = 0,
+				},
+				.expr = 1,
+			},
+		};
+
+		*index += 1;
+		if(prs->tokens[*index].type != TOKEN_LPAREN) {
+			wyrt_diag(
+				stderr, prs->identifiers, prs->strings, NULL,
+				"Expected '(' in Function Contract, found %T\n",
+				&prs->tokens[*index]
+			);
+			*err = ERROR_UNEXPECTED_DATA;
+			goto RET;
+		}
+		*index += 1;
+
+		nodelist_push(&prs->ast, contract, err);
+		if(*err) goto RET;
+
+		if(prs->ast.nodes[ref].type == AST_FN_TYPE) {
+			prs->ast.nodes[ref].fn_type.contracts = prs->ast.len - 1 - ref;
+		} else {
+			prs->ast.nodes[ref].com.next = prs->ast.len - 1 - ref;	
+		}
+
+		parsestack_top(&prs->parse_stack)->ref = prs->ast.len - 1;
+
+		nodelist_alloc(&prs->ast, 1, err);
+		if(*err) goto RET;
+		parsestack_push(&prs->parse_stack, (ParseState) {PARSE_STATE_RPAREN}, err);
+		if(*err) goto RET;
+		parsestack_push(&prs->parse_stack, (ParseState) {PARSE_STATE_EXPR, prs->ast.len - 1}, err);
+		if(*err) goto RET;
+	} break;
+	case TOKEN_LCURLY:
+	case TOKEN_HASH_EXTERN:
+		prs->parse_stack.len -= 1;
+		break;
+	default:
+		wyrt_diag(
+			stderr, prs->identifiers, prs->strings, NULL,
+			"Expected Function Body or Contract, found %T\n",
+			&prs->tokens[*index]
+		);
+		*err = ERROR_UNEXPECTED_DATA;
+		goto RET;	
+	}
 RET:
 	return;
 }

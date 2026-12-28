@@ -9,6 +9,7 @@ typedef struct {
 	bool should_fail;
 	const char *in;
 	const char *out;
+	const char *err;
 	int num;
 } Test;
 
@@ -70,6 +71,8 @@ int main(void)
 			printf("[" RED "FAIL" RESET "] Compiler Accepted\n");
 			goto CLEAN_AFTER;
 		}
+		fclose(err);
+		err = NULL;
 
 		int exitcode;
 		if(tests[i].in) {
@@ -82,30 +85,45 @@ int main(void)
 			fwrite(tests[i].in, strlen(tests[i].in), 1, in);
 			fclose(in);
 
-			exitcode = system(EXE " > out < in");
+			exitcode = system(EXE " > out < in 2> err");
 		} else {
-			exitcode = system(EXE " > out");
+			exitcode = system(EXE " > out 2> err");
 		}
 #ifndef _WIN32
 		exitcode /= 256; // Needed on Linux for some reason (probably endian?)
 #endif
 
-		if(tests[i].out) {
-			out = fopen("out", "r");
-			if(!out) {
-				printf(
-					"[" BRIGHT_RED "ERR" RESET "] Unable to open 'out'.\n"
-				);
+		out = fopen("out", "r");
+		if(tests[i].out && !out) {
+			printf(
+				"[" BRIGHT_RED "ERR" RESET "] Unable to open 'out'.\n"
+			);
+			goto CLEAN_AFTER;
+		}
+
+		const char *expected = tests[i].out ? tests[i].out : "";
+		while(*expected) {
+			int c = fgetc(out);
+			if(c != *(expected++)) {
+				printf("[" RED "FAIL" RESET "] Mismatched stdout.\n");
 				goto CLEAN_AFTER;
 			}
+		}
 
-			const char *expected = tests[i].out;
-			while(*expected) {
-				int c = fgetc(out);
-				if(c != *(expected++)) {
-					printf("[" RED "FAIL" RESET "] Mismatched Output.\n");
-					goto CLEAN_AFTER;
-				}
+		err = fopen("err", "r");
+		if(tests[i].err && !err) {
+			printf(
+				"[" BRIGHT_RED "ERR" RESET "] Unable to open 'err' for stderr testing.\n"
+			);
+			goto CLEAN_AFTER;
+		}
+
+		expected = tests[i].err ? tests[i].err : "";
+		while(*expected) {
+			int c = fgetc(err);
+			if(c != *(expected++)) {
+				printf("[" RED "FAIL" RESET "] Mismatched stderr.\n");
+				goto CLEAN_AFTER;
 			}
 		}
 

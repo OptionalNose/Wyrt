@@ -229,7 +229,7 @@ void lexer_tokenize(
 	uint32_t col = 1;
 	uint32_t prev_col = 1;
 
-	const char *primitive_types[] = {
+	const char *builtin_idents[] = {
 		"~NONE~",
 		"u8",
 		"s8",
@@ -243,13 +243,14 @@ void lexer_tokenize(
 		"bool",
 		"ptr",
 		"len",
+		"#return",
 	};
-	const int primitive_type_count = (sizeof primitive_types) / (sizeof primitive_types[0]);
+	const int builtin_ident_count = (sizeof builtin_idents) / (sizeof builtin_idents[0]);
 
-	for(int i = 0; i < primitive_type_count; i++) {
-		char *str = malloc(strlen(primitive_types[i]) + 1);
+	for(int i = 0; i < builtin_ident_count; i++) {
+		char *str = malloc(strlen(builtin_idents[i]) + 1);
 		CHECK_MALLOC(str);
-		strcpy(str, primitive_types[i]);
+		strcpy(str, builtin_idents[i]);
 		dynarr_push(&idents, &str, err);
 		if(*err) goto RET;
 	} 
@@ -592,6 +593,13 @@ void lexer_tokenize(
 
 			if(strcmp(string_builder.data, "extern") == 0) {
 				tok.type = TOKEN_HASH_EXTERN;
+			} else if(strcmp(string_builder.data, "pre") == 0) {
+				tok.type = TOKEN_HASH_PRE;
+			} else if(strcmp(string_builder.data, "post") == 0) {
+				tok.type = TOKEN_HASH_POST;
+			} else if(strcmp(string_builder.data, "return") == 0) {
+				tok.type = TOKEN_IDENT;
+				tok.ident.id = ID_BUILTIN_HASH_RETURN;
 			} else {
 				fprintf(
 					stderr,
@@ -764,9 +772,6 @@ void lexer_print_token_to_file(
 	case TOKEN_STRUCT:
 		fprintf(file, "struct");
 		break;
-	case TOKEN_HASH_EXTERN:
-		fprintf(file, "#extern");
-		break;
 	case TOKEN_DISCARD:
 		fprintf(file, "discard");
 		break;
@@ -803,14 +808,23 @@ void lexer_print_token_to_file(
 	case TOKEN_LOGIC_NOT:
 		fprintf(file, "'!'");
 		break;
+	case TOKEN_BIT_OR:
+		fprintf(file, "'|'");
+		break;
 	case TOKEN_IF:
 		fprintf(file, "if");
 		break;
 	case TOKEN_ELSE:
 		fprintf(file, "else");
 		break;
-	case TOKEN_BIT_OR:
-		fprintf(file, "'|'");
+	case TOKEN_HASH_EXTERN:
+		fprintf(file, "#extern");
+		break;
+	case TOKEN_HASH_PRE:
+		fprintf(file, "#pre");
+		break;
+	case TOKEN_HASH_POST:
+		fprintf(file, "#post");
 		break;
 	}
 

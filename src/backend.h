@@ -23,11 +23,18 @@ typedef void *WyrtBlock;
 typedef void *WyrtParam;
 
 typedef struct {
-	WyrtContext (*get_ctx)(Error*);
-	void (*compile)(WyrtContext, GenOptions, const char*, Error*);
+	WyrtContext (*get_ctx)(GenOptions, Error*);
+	void (*compile)(WyrtContext, const char*, Error*);
 	void (*release_ctx)(WyrtContext);
 
-	WyrtParam (*new_param)(WyrtContext, const DebugInfo*, Type, TypeContext const *, char const *, Error*);
+	WyrtParam (*new_param)(
+		WyrtContext,
+		const DebugInfo*,
+		Type,
+		TypeContext const *,
+		char const *,
+		Error*
+	);
 	WyrtFunction (*new_function)(
 		WyrtContext,
 		const DebugInfo*,
@@ -41,11 +48,23 @@ typedef struct {
 	);
 	WyrtParam (*function_get_param)(WyrtContext, WyrtFunction, size_t, Error*);
 
-	WyrtRvalue (*new_cast)(WyrtContext, const DebugInfo*, WyrtRvalue, Type, TypeContext const *, Error*);
+	WyrtRvalue (*new_cast)(
+		WyrtContext,
+		const DebugInfo*,
+		WyrtRvalue,
+		Type,
+		TypeContext const *,
+		Error*
+	);
 	WyrtRvalue (*rvalue_from_lvalue)(WyrtLvalue);
 	WyrtRvalue (*rvalue_from_param)(WyrtParam);
 
-	WyrtRvalue (*rvalue_null)(WyrtContext, Type, TypeContext *tc, Error*);
+	WyrtRvalue (*rvalue_null)(
+		WyrtContext,
+		Type,
+		TypeContext *tc,
+		Error*
+	);
 	WyrtRvalue (*rvalue_int_lit)(WyrtContext, intmax_t, TypeType, Error*);
 	WyrtRvalue (*rvalue_struct_lit)(
 		WyrtContext,
@@ -97,8 +116,14 @@ typedef struct {
 		Error*
 	);
 
-	WyrtRvalue (*rvalue_fn_call)(WyrtContext, const DebugInfo*, WyrtFunction, WyrtRvalue*, size_t, Error*);
-
+	WyrtRvalue (*rvalue_fn_call)(
+		WyrtContext,
+		const DebugInfo*,
+		WyrtFunction,
+		WyrtRvalue*,
+		size_t,
+		Error*
+	);
 
 	WyrtLvalue (*block_new_variable)(
 		WyrtContext,
@@ -134,7 +159,14 @@ typedef struct {
 
 	WyrtBlock (*new_block)(WyrtContext, WyrtFunction, Error*);
 	void (*block_add_eval)(WyrtContext, const DebugInfo*, WyrtBlock, WyrtRvalue, Error*);
-	void (*block_add_assign)(WyrtContext, const DebugInfo*, WyrtBlock, WyrtLvalue, WyrtRvalue, Error*);
+	void (*block_add_assign)(
+		WyrtContext,
+		const DebugInfo*,
+		WyrtBlock,
+		WyrtLvalue,
+		WyrtRvalue,
+		Error*
+	);
 	void (*block_add_compound_assign)(
 		WyrtContext,
 		const DebugInfo*,
@@ -144,7 +176,16 @@ typedef struct {
 		AstNodeType,
 		Error*
 	);
+	void (*block_add_assert)(
+		WyrtContext,
+		const DebugInfo*,
+		WyrtBlock*,
+		WyrtRvalue,
+		const char *,
+		Error*
+	);
 
+	// Pass an Rvalue of NULL for a void return
 	void (*block_end_with_return)(WyrtContext, const DebugInfo*, WyrtBlock, WyrtRvalue, Error*);
 	void (*block_end_with_cond)(
 		WyrtContext,

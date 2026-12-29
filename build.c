@@ -152,7 +152,7 @@ int main(int argc, char **argv)
 
 			cmd.count = 0;
 			string_builder_printf(
-				&cmd, &err, CC DBGFLAGS "%s -fPIC --shared -o %s %s",
+				&cmd, &err, CC DBGFLAGS "%s -fPIC --shared -O0 -g -o %s %s",
 				srcpath.str, dstpath.str, backends[i].ld
 			);
 			if(err) goto RET;

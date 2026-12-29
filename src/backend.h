@@ -10,9 +10,9 @@ typedef enum {
 	GEN_SHR = 0x03,
 
 	GEN_DBG = 0x04,
-	GEN_OPT1 = 0x08,
-	GEN_OPT2 = 0x10,
-	GEN_OPT3 = 0x18
+	GEN_OPT_FAST = 0x08, // maximize speed
+	GEN_OPT_SMALL = 0x10, // minimize size
+	GEN_OPT_SAFE = 0x18, // optimize for speed but keep contracts and assertions
 } GenOptions;
 
 typedef void *WyrtContext;
@@ -25,6 +25,7 @@ typedef void *WyrtParam;
 typedef struct {
 	WyrtContext (*get_ctx)(GenOptions, Error*);
 	void (*compile)(WyrtContext, const char*, Error*);
+	void (*dump_ir)(WyrtContext, const char*, Error*);
 	void (*release_ctx)(WyrtContext);
 
 	WyrtParam (*new_param)(

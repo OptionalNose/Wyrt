@@ -62,7 +62,7 @@ void codegen_init(
 
 void codegen_clean(const CodeGen *cg);
 
-void codegen_gen(CodeGen *cg, const char *path, Error *err);
+void codegen_gen(CodeGen *cg, const char *path, const char *ir_path, Error *err);
 
 void scope_init(Scope *scope, const Scope *parent, Error *err);
 void scope_clean(const Scope *scope);

@@ -26,15 +26,23 @@ void compile(WyrtContext vpctx, const char *path, Error *err)
 {
 	gcc_jit_context *ctx = vpctx;
 
-	int type = compile_options & 3;
-	int dbg = compile_options & 4;
-	int opt = compile_options & 8;
+	int type = compile_options & 0x03;
+	int dbg = compile_options & 0x04;
+	int opt = compile_options & 0x18;
+	int dump_ir = compile_options & 0x20;
 
 	if(dbg) {
 		gcc_jit_context_set_bool_option(ctx, GCC_JIT_BOOL_OPTION_DEBUGINFO, 1);
 	}
-	if(opt) {
+
+	switch(opt) {
+	case GEN_OPT_FAST:
+	case GEN_OPT_SAFE: 
 		gcc_jit_context_set_int_option(ctx, GCC_JIT_INT_OPTION_OPTIMIZATION_LEVEL, 3);
+		break;
+	case GEN_OPT_SMALL:
+		gcc_jit_context_add_command_line_option(ctx, "-Os");
+		break;
 	}
 
 	enum gcc_jit_output_kind format;
@@ -46,9 +54,13 @@ void compile(WyrtContext vpctx, const char *path, Error *err)
 	}
 
 	gcc_jit_context_compile_to_file(ctx, format, path);
-	gcc_jit_context_dump_to_file(ctx, "ir", true);
 
 	return;
+}
+
+void dump_ir(WyrtContext vpctx, const char *path, Error*)
+{
+	gcc_jit_context_dump_to_file(vpctx, path, false);
 }
 
 void release_ctx(WyrtContext ctx)
@@ -1386,7 +1398,8 @@ void block_add_assert(
 		goto RET;
 	}
 
-	if((compile_options & GEN_OPT3) == 0) {
+	int opt_level = compile_options & GEN_OPT_SAFE;
+	if(opt_level == 0 || opt_level == GEN_OPT_SAFE) {
 		gcc_jit_function *print_fn = gcc_jit_context_get_builtin_function(ctx, "__builtin_fputs");
 		if(!print_fn) {
 			fprintf(stderr, "[BACKEND] Could not get __builtin_fputs.\n");
@@ -1525,6 +1538,7 @@ RET:
 const WyrtBackend wyrtBackend = {
 	get_ctx,
 	compile,
+	dump_ir,
 	release_ctx,
 
 	new_param,

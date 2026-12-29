@@ -702,7 +702,7 @@ bool type_is_subscriptable(
 	}
 }
 
-size_t type_lookup_id(TypeContext *tc, size_t id)
+size_t type_lookup_id(TypeContext *tc, Id id)
 {
 	for(size_t i = 0; i < tc->count; i++) {
 		if(tc->types[i].type == TYPE_TYPEDEF) {

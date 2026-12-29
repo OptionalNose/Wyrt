@@ -60,7 +60,7 @@ typedef union {
 
 	struct {
 		TypeType type;
-		size_t id;
+		Id id;
 		size_t backing;
 	} typdef;
 } Type;
@@ -106,4 +106,4 @@ bool type_is_subscriptable(
 );
 
 // SIZE_MAX == Not Found
-size_t type_lookup_id(TypeContext *tc, size_t id);
+size_t type_lookup_id(TypeContext *tc, Id id);

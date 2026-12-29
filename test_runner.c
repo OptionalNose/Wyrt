@@ -86,6 +86,7 @@ int main(void)
 			fclose(in);
 
 			exitcode = system(EXE " > out < in 2> err");
+			remove("in");
 		} else {
 			exitcode = system(EXE " > out 2> err");
 		}

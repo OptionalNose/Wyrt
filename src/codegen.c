@@ -2737,7 +2737,7 @@ RET:
 	return;
 }
 
-void codegen_gen(CodeGen *cg, const char *path, Error *err)
+void codegen_gen(CodeGen *cg, const char *path, const char *ir_path, Error *err)
 {
 	assert(cg->nodes[0].type == AST_MODULE);
 	DynArr sigs;
@@ -2859,6 +2859,10 @@ void codegen_gen(CodeGen *cg, const char *path, Error *err)
 
 	cg->be.compile(cg->ctx, path, err);
 	if(*err) goto RET;
+	if(ir_path) {
+		cg->be.dump_ir(cg->ctx, ir_path, err);
+		if(*err) goto RET;
+	}
 
 RET:
 	scope_clean(&global);

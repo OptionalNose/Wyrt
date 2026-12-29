@@ -12,12 +12,13 @@ typedef struct {
 	char *src_file;
 	char *token_dump_file; // NULL == Do not dump
 	char *ast_dump_file;
+	char *ir_dump_file;
 	char const *backend_path;
 	char *output_file;
 	bool do_not_link;
 	bool do_not_assemble;
 	bool debug;
-	int opt_level;
+	int opt_level; // 0 == none, 1 = fast, 2 = small, 3 = safe
 } CmdlineOptions;
 
 int match_arg(const char *query, const char *arg)
@@ -64,6 +65,9 @@ int main(int argc, char **argv)
 				"\t--ast-dump=<path>\t\t\t\t"
 				"Dump Parsed AST Nodes into file <path>\n"
 
+				"\t--ir-dump=<path>\t\t\t\t"
+				"Dump the backend's Intermediate Representation to <path>. Output will vary between backends.\n"
+
 				"\t-S\t\t\t\t\t\t"
 				"Compile only. Do not Assemble or Link.\n"
 
@@ -73,7 +77,8 @@ int main(int argc, char **argv)
 				"\t-o <path>\t\t\t\t\tOutput to <path>\n"
 
 				"\t-g\t\t\t\t\t\tEmit Debug Symbols\n"
-				"\t-O<0,1,2,3>\t\t\t\t\tOptimization Level (0 = lowest, 3 = highest)\n"
+				"\t-O<fast,small,safe>\t\t\t\tOptimization Level. Optimize for speed, size, or speed while still\n"
+				"\t\t\t\t\t\t\tkeeping all contracts and assertions\n"
 
 				"\t--backend-path=<path>\t\t\t\tUse the Backend Dynamic Library at <path>\n"
 				"\t--backend=<name>\t\t\t\tUse a pre-configured backend\n"
@@ -100,6 +105,11 @@ int main(int argc, char **argv)
 				"--ast-dump=",
 				argv[i]
 			) + argv[i];
+		} else if(match_arg("--ir-dump=", argv[i])) {
+			options.ir_dump_file = match_arg(
+				"--ir-dump=",
+				argv[i]
+			) + argv[i];
 		} else if(match_arg("-S", argv[i])) {
 			options.do_not_assemble = true;
 			options.do_not_link = true;
@@ -115,21 +125,12 @@ int main(int argc, char **argv)
 			i += 1;
 		} else if(match_arg("-g", argv[i])) {
 			options.debug = true;
-		} else if(match_arg("-O", argv[i])) {
-			if(!sscanf(argv[i], "-O%d", &options.opt_level)) {
-				fprintf(stderr, "Expected integer after -O!\n");
-				err = ERROR_UNEXPECTED_DATA;
-				goto RET;
-			}
-			if(options.opt_level < 0 || options.opt_level > 3) {
-				fprintf(
-					stderr,
-					"Invalid Optimization Level '%d', Optimization Levels are 0-3\n",
-					options.opt_level
-				);
-				err = ERROR_UNEXPECTED_DATA;
-				goto RET;
-			}
+		} else if(match_arg("-Ofast", argv[i])) {
+			options.opt_level = 1;
+		} else if(match_arg("-Osmall", argv[i])) {
+			options.opt_level = 2;
+		} else if(match_arg("-Osafe", argv[i])) {
+			options.opt_level = 3;
 		} else if(match_arg("--backend=", argv[i])) {
 			bool found = false;
 			const char *name = argv[i] + match_arg("--backend=", argv[i]);
@@ -233,7 +234,7 @@ int main(int argc, char **argv)
 
 		if(options.debug) gen_options += GEN_DBG;
 
-		gen_options += GEN_OPT1 * options.opt_level;
+		gen_options += GEN_OPT_FAST * options.opt_level;
 
 		codegen_init(
 			&codegen,
@@ -251,6 +252,7 @@ int main(int argc, char **argv)
 		codegen_gen(
 			&codegen,
 			options.output_file,
+			options.ir_dump_file,
 			&err
 		);
 		if(err) goto RET;
